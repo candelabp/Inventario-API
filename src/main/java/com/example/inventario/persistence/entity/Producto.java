@@ -32,4 +32,6 @@ public class Producto {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "categoria_id")
     private Categoria categoria;
+    private String descripcion;
+    private boolean activo = true;
 }

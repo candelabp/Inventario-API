@@ -29,4 +29,7 @@ public class Movimiento {
     private Integer cantidad;
     private LocalDateTime fecha =  LocalDateTime.now();
     private String observacion;
+    @ManyToOne
+    @JoinColumn(name="usuario_id", nullable = false)
+    private Usuario usuario;
 }

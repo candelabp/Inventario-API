@@ -32,7 +32,7 @@ public class MovimientoController {
         log.info("Registrando movimiento de tipo {} para el producto SKU: {} por el usuario: {}",
                 dto.getTipo(), dto.getSku(), auth0Id);
 
-        MovimientoDTO nuevoMovimiento = movimientoService.registrarMovimiento(dto, auth0Id);
+        MovimientoDTO nuevoMovimiento = movimientoService.registrarMovimiento(dto, jwt);
 
         return ResponseEntity.status(HttpStatus.CREATED).body(nuevoMovimiento);
     }
@@ -41,5 +41,12 @@ public class MovimientoController {
         log.info("Obteniendo historial de movimientos para el producto con SKU: {}", sku);
         List<MovimientoDTO> historial = movimientoService.obtenerHistorialPorProudcto(sku);
         return ResponseEntity.ok(historial);
+    }
+    @DeleteMapping
+    public ResponseEntity<Void> delete(@RequestParam Long id, @AuthenticationPrincipal Jwt jwt){
+        String auth0Id = jwt.getSubject();
+        log.info("Eliminando movimiento con ID: {} por el usuario: {}", id, auth0Id);
+        movimientoService.delete(id, auth0Id);
+        return ResponseEntity.noContent().build();
     }
 }

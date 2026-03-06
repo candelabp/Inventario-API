@@ -1,5 +1,6 @@
 package com.example.inventario.service;
 
+import com.example.inventario.exception.BusinessConflictException;
 import com.example.inventario.exception.InsufficientStockException;
 import com.example.inventario.exception.ResourceNotFoundException;
 import com.example.inventario.mapper.MovimientoMapper;
@@ -15,6 +16,7 @@ import com.example.inventario.persistence.repository.UsuarioRepository;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -26,16 +28,16 @@ import static com.example.inventario.persistence.enums.TipoMovimiento.*;
 @RequiredArgsConstructor
 public class MovimientoService {
 
-    private ProductoRepository productoRepo;
-    private MovimientoRepository movimientoRepo;
-    private UsuarioRepository usuarioRepo;
-    private MovimientoMapper movimientoMapper;
+    private final ProductoRepository productoRepo;
+    private final MovimientoRepository movimientoRepo;
+    private final UsuarioRepository usuarioRepo;
+    private final MovimientoMapper movimientoMapper;
+    private final UsuarioService usuarioService;
     @Transactional
-    public MovimientoDTO registrarMovimiento(MovimientoRequestDTO requestDTO, String auth0Id){
+    public MovimientoDTO registrarMovimiento(MovimientoRequestDTO requestDTO, Jwt jwt){
         Producto producto = productoRepo.findBySku(requestDTO.getSku())
                 .orElseThrow(()-> new ResourceNotFoundException("Producto con SKU" + requestDTO.getSku() + " no encontrado"));
-        Usuario usuario  =  usuarioRepo.findByAuth0Id(auth0Id)
-                .orElseThrow(()-> new ResourceNotFoundException("Usuario no encontrado"));
+        Usuario usuario  =  usuarioService.obtenerOSincronizar(jwt);
         actualizarStock(producto, requestDTO.getCantidad(), requestDTO.getTipo());
         Movimiento movimiento = movimientoMapper.toEntity(requestDTO);
         movimiento.setProducto(producto);
@@ -48,11 +50,30 @@ public class MovimientoService {
 
     }
     public List<MovimientoDTO> obtenerHistorialPorProudcto(String sku){
-        if(!productoRepo.findBySku(sku).isPresent()){
+        if(productoRepo.findBySku(sku).isEmpty()){
             throw new ResourceNotFoundException("Producto con SKU" + sku + " no encontrado");
         }
         List<Movimiento> movimientos = movimientoRepo.findByProductoSkuOrderByFechaDesc(sku);
         return movimientoMapper.toDTOList(movimientos);
+    }
+    public void delete(Long id, String auth0Id){
+        Movimiento movimiento = movimientoRepo.findById(id)
+                .orElseThrow(()-> new ResourceNotFoundException("Movimiento con ID" + id + " no encontrado"));
+        if(!movimiento.getUsuario().getAuth0Id().equals(auth0Id)){
+            throw new BusinessConflictException("No puedes eliminar este movimiento");
+        }
+        switch (movimiento.getTipo()){
+            case ENTRADA ->
+                    productoRepo.findBySku(movimiento.getProducto().getSku())
+                            .ifPresent(producto -> producto.setStockActual(producto.getStockActual() + movimiento.getCantidad()));
+            case SALIDA ->
+                    productoRepo.findBySku(movimiento.getProducto().getSku())
+                            .ifPresent(producto -> producto.setStockActual(producto.getStockActual() - movimiento.getCantidad()));
+            case AJUSTE ->
+                    productoRepo.findBySku(movimiento.getProducto().getSku())
+                            .ifPresent(producto -> producto.setStockActual(movimiento.getCantidad()));
+        }
+        movimientoRepo.delete(movimiento);
     }
 
     private void actualizarStock(Producto producto, Integer cantidad, TipoMovimiento tipo) {
